@@ -13,8 +13,10 @@
 // - Within a version, functions are only added at the end. A consumer asks for
 //   the size it was compiled with, so an older provider is refused, not
 //   misread. Any other change raises the version.
-// - A native .mpy names MP_QSTR__api and MP_QSTR_ImportError in one of its own
-//   .c files, because its build collects qstrs from sources and not headers.
+// - This header names no qstr or error text of its own in firmware, so a module may include
+//   it first and alone. A native .mpy names MP_QSTR__api and
+//   MP_QSTR_ImportError in one of its own .c files, because its build collects
+//   qstrs from sources and not headers.
 // - Look it up on the interpreter's thread, when an object is created or a
 //   native module is imported, and keep the pointer in that object. Never look
 //   it up from an interrupt or another task, and never keep it in a C static
@@ -52,7 +54,13 @@ static inline const void *module_api_check(const mp_buffer_info_t *buf, uint16_t
 
 static inline const void *module_api_lookup_owned(mp_obj_t mod, qstr module, uint16_t version, size_t size, module_api_owner_t *owner) {
     mp_obj_t dest[2];
+    #if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
     mp_load_method_maybe(mod, MP_QSTR__api, dest);
+    #else
+    // Not MP_QSTR__api: a qstr named in a header can crash qstr generation.
+    // The provider's own source has already interned it.
+    mp_load_method_maybe(mod, qstr_from_str("_api"), dest);
+    #endif
     mp_buffer_info_t buf;
     const void *api = NULL;
     if (dest[0] != MP_OBJ_NULL && mp_get_buffer(dest[0], &buf, MP_BUFFER_READ)) {
@@ -62,7 +70,13 @@ static inline const void *module_api_lookup_owned(mp_obj_t mod, qstr module, uin
         #if defined(MICROPY_ENABLE_DYNRUNTIME) && MICROPY_ENABLE_DYNRUNTIME
         mp_raise_msg((const mp_obj_type_t *)mp_load_global(MP_QSTR_ImportError), MP_ERROR_TEXT("C module version mismatch"));
         #else
-        mp_raise_msg_varg(&mp_type_ImportError, MP_ERROR_TEXT("%q: C module version mismatch"), module);
+        // Not MP_ERROR_TEXT: a compressed string in a header can crash
+        // string generation, like a qstr. The text is the same.
+        vstr_t msg;
+        vstr_init(&msg, 48);
+        vstr_add_str(&msg, qstr_str(module));
+        vstr_add_str(&msg, ": C module version mismatch");
+        mp_raise_type_arg(&mp_type_ImportError, mp_obj_new_str_from_vstr(&msg));
         #endif
     }
     if (owner != NULL) {
