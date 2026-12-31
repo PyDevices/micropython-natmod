@@ -73,7 +73,7 @@ def check_header(path, arch, package_json):
     if len(header) < 4 or header[:1] != b"M":
         raise ValueError("%s isn't a .mpy file" % path)
     found = "%d.%d" % (header[1], header[2] & 3)
-    number = (header[2] >> 2) & 0x2F
+    number = (header[2] >> 2) & 0x3F
     name = ARCHS[number] if number < len(ARCHS) else str(number)
     if found != release["mpy"] or name != arch or arch not in release["archs"]:
         raise ValueError("%s: header says .mpy %s for %s; package.json says %s for %s"
