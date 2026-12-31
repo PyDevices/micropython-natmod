@@ -23,18 +23,19 @@ table fragments and any source with their string objects in `NATMOD_BINDINGS`.
 files, and the qstr scan reads their strings. A source the scan has to see
 but whose tables the generator must not read, such as one with tables only a
 firmware build uses, stays out of the list and gets its own line after the
-include, as the [jpegio Makefile](../modules/jpegio/natmod/Makefile) does:
+include:
 
 ```make
-$(CONFIG_H): ../src/jpegio_enc.c
+$(CONFIG_H): ../src/mymodule_enc.c
 ```
 
-The [pngio Makefile](../modules/pngio/natmod/Makefile) builds a native module
-for x64, Xtensa Windowed, RV32IMC, ARMv6-M and ARMv7E-M with single-precision
-floating point.
+A module built this way has a small wrapper in `natmod/` that includes the
+firmware binding and the generated `natmod_init.c`, and is named in
+`NATMOD_BINDING_OBJ`. For a module that only ever builds as a native `.mpy`,
+write `mpy_init` yourself, as [examples/hello](../examples/hello/hello.c) does.
 
 ```sh
-make -C modules/pngio/natmod MPY_DIR=/path/to/micropython ARCH=x64
+make -C examples/hello MPY_DIR=/path/to/micropython ARCH=x64
 ```
 
 Set `NATMOD_LIBM=1` if your module needs math functions. For builds that patch
@@ -44,26 +45,19 @@ type symbols to your builder. You can use `natmod_config.h` as its
 `merge_again.ld` to append fixups after the first link. The relocation check in
 `merge_link.py` can also run on that final object before `mpy_ld`.
 
-## Add a module
+## Put a module in its own repository
 
-Beside its Makefile, a native module needs these. [gifio](../modules/gifio),
-[pngio](../modules/pngio) and [ttfio](../modules/ttfio) are examples to copy
-from:
+Copy [template](../template) into a new repository and rename `mymodule`
+throughout. It gives you:
 
-- A `natmod/.gitignore` with `build-*/`, `*.mpy`, `.mpy_ld_cache-*/` and
-  `dist-*/`, so build output stays out of the tree.
-- A `native_release` entry in the module's `package.json`, with `micropython`,
-  `mpy`, `archs`, `asset` and `module`. The package index needs all five, and
-  the workflow checks each built file's header against them.
-- A "native .mpy" section in the module's README with the `make` command, an
-  `ARCH`, chips and size table, the toolchain each `ARCH` needs, and the note
-  that a package folder or `.py` of the same name wins over the `.mpy`.
-- Two jobs in `.github/workflows/<module>.yml`: `natmod` builds every `ARCH`,
-  and `attach` puts the files on a `<module>-vX.Y.Z` release. Say so in the
-  comment at the top of the workflow. Add `natmod/**` to its `paths` so a
-  kit change rebuilds it.
-- When you publish a `<module>-vX.Y.Z` release, untick **Set as latest**, and
-  say so in the README.
+- `src/` for the C, and `natmod/Makefile`, which names the kit tag in
+  `NATMOD_KIT_REF` and fetches that tag on the first build.
+- A `.gitignore` that keeps build output and the fetched kit out of the tree.
+- A `package.json` with the module's `version` and a `native_release` entry:
+  `micropython`, `mpy`, `archs`, `asset` and `module`.
+- A README with the `ARCH` table. Say in yours which boards the module has
+  run on, and that a package folder or `.py` of the same name wins over the
+  `.mpy`.
 
 ## Text and floats
 
@@ -71,14 +65,13 @@ The kit's `strlen`, `memcmp` and `memchr` in
 [`natmod_libc.c`](natmod_libc.c) count and compare bytes, and
 `mp_obj_str_get_data` returns a byte length. A one-character string such as
 `"é"` is two bytes long. If your binding takes Unicode text, decode the UTF-8
-yourself in the `MICROPY_ENABLE_DYNRUNTIME` branch, as `ttfio_codepoint` does
-in [`mod_ttfio.c`](../modules/ttfio/src/mod_ttfio.c), and keep the firmware's
+yourself in the `MICROPY_ENABLE_DYNRUNTIME` branch, and keep the firmware's
 `utf8_get_char` in the other branch.
 
 The RV32IMC build has no floating point unless the Makefile asks for it.
 [`natmod_prefix.h`](natmod_prefix.h) routes `mp_obj_get_float` and
 `mp_obj_new_float` through doubles on RISC-V once floats are on, so a binding
-that takes or returns a float, like ttfio's `px`, needs floats turned on and
+that takes or returns a float needs floats turned on and
 the compiler's conversion helpers linked in. Put this before the line that
 includes `natmod.mk`:
 
@@ -89,13 +82,12 @@ LINK_RUNTIME = 1
 endif
 ```
 
-Leave `LINK_RUNTIME` out if you set `NATMOD_LIBM = 1`, as ttfio does: that
-links the helpers too.
+Leave `LINK_RUNTIME` out if you set `NATMOD_LIBM = 1`: that links the
+helpers too.
 
-To leave floats off, as gifio does, keep the value a Python float object and
-let the interpreter do the arithmetic through `mp_binary_op`, converting only
-the final result to an integer. `gifio_delay_cs` in
-[`mod_gifio.c`](../modules/gifio/src/mod_gifio.c) shows how.
+To leave floats off, keep the value a Python float object and let the
+interpreter do the arithmetic through `mp_binary_op`, converting only the
+final result to an integer.
 
 ## Traps
 
@@ -107,9 +99,8 @@ when you meet them.
 **A qstr isn't a constant.** In a native module `MP_QSTR_name` reads a table
 the loader fills in at import, so it can't sit in a static initializer: the
 compiler stops with `initializer element is not constant`. Build argument and
-field tables as locals instead of `static`. [`mod_qrio.c`](../modules/qrio/src/mod_qrio.c)
-does it with one macro that is `const` in a native build and `static const`
-in firmware. For `mp_rom_map_elem_t` tables, [`gen_init.py`](gen_init.py)
+field tables as locals instead of `static`, with a macro that is `const` in a
+native build and `static const` in firmware. For `mp_rom_map_elem_t` tables, [`gen_init.py`](gen_init.py)
 writes the import-time code for you.
 
 **`mpy_ld` finds qstrs by reading text.** It matches the literal `MP_QSTR_`
@@ -123,8 +114,7 @@ such name out literally once in a scanned file, in a comment if you like.
 double-precision `lib/libm_dbl` plus single-precision wrappers
 ([`natmod_libm.c`](natmod_libm.c)). It has no `nearbyintf`, though MicroPython
 supplies one in `lib/libm/nearbyintf.c`, so a call to it fails at link with
-`undefined symbol: nearbyintf`. Add that file to `SRC` on x64, as the
-[qrio Makefile](../modules/qrio/natmod/Makefile) does.
+`undefined symbol: nearbyintf`. Add that file to `SRC` on x64.
 
 **`NATMOD_CONFIG` is read before the kit's prefix.** `natmod.mk` forces each
 file in `NATMOD_CONFIG` with `-include`, ahead of
@@ -167,11 +157,10 @@ mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *a
 record it, and every file the kit builds is for representation A. Firmware
 built for another one has no way to refuse the file, and it can load it and
 misread objects. The Arduino Giga, Portenta H7, Nicla Vision and Opta, the
-OpenMV N6 and AE3, and the Unix `longlong` variant all use C. The release evidence
-writes the representation a file was built for into its `.json`, but the
-loader never looks at it. Have `mpy_init` check, as
-[`qrio_natmod.c`](../modules/qrio/natmod/qrio_natmod.c) does, and raise
-`ImportError`.
+OpenMV N6 and AE3, and the Unix `longlong` variant all use C. The release
+evidence writes the representation a file was built for into its `.json`, but
+the loader never looks at it. Have `mpy_init` check the representation and
+raise `ImportError`.
 
 **`ARCH` isn't the whole answer.** Check the chip, the firmware's float ABI
 and the object representation:
@@ -196,9 +185,8 @@ through a table that belongs to the module's load context. Pop the module
 from `sys.modules` and collect, and the context is freed while a decoder or
 other object you handed out still calls into your code. Its attribute lookups
 then fail (`'QRDecoder' object has no attribute 'width'`). Keep the table
-pointer in BSS, which stays rooted, as `qrio_native_qstrs` does in
-[`qrio_natmod.c`](../modules/qrio/natmod/qrio_natmod.c), and test it the way
-`t_outlives_module` does in [`test_qrio.py`](../modules/qrio/tests/test_qrio.py):
+pointer in BSS, which stays rooted, and test it by using an object after
+you've popped its module and collected:
 
 ```c
 const uint16_t *volatile mymod_native_qstrs;   // a global in BSS, so rooted
@@ -230,9 +218,8 @@ same.
 Test every path that can raise or build an exception, helpers included.
 Rebind the builtin in the module that calls your native method and call the
 method from there. A callback defined in another module sees that module's
-globals and hides the bug. [`t_shadowed_builtins`](../modules/qrio/tests/test_qrio.py)
-and `test_shadowed_float` in
-[`test_pymunk.py`](../modules/pymunk/tests/test_pymunk.py) show the pattern.
+globals and hides the bug.
+[check_get_array.py](../tests/natmod/check_get_array.py) shows the pattern.
 
 **There's no finaliser allocator.** A native module can't allocate with a
 finaliser, so nothing runs when the collector frees your object. Memory from
@@ -242,34 +229,33 @@ doesn't. Give the type a `deinit()` that is safe to call twice.
 **Test a retry after the heap runs out.** When you port an engine that
 allocates through libc-style calls, fail each allocation in turn, catch the
 `MemoryError`, and run the same operation again. An operation that takes a
-lock before it allocates leaves it held when the allocation raises:
-pymunk's `Space.step()` did, and refused every later call.
-[`test_pymunk_pressure.py`](../modules/pymunk/tests/test_pymunk_pressure.py)
-fails each allocation of each operation in turn and checks the space still
-works.
+lock before it allocates leaves it held when the allocation raises.
 
-**Give big test suites a bigger heap.** Run the qrio suite on stock Unix
-MicroPython with `-X heapsize=16M`, as its workflow does. At the default
-heap, its own large test pictures fail with `MemoryError: memory allocation
-failed, allocating 937025 bytes`.
+**Give big test suites a bigger heap.** If your tests allocate large buffers,
+run them on the Unix port with `-X heapsize=16M` or more.
 
-## Pin the kit from another repository
+## Pin the kit
 
-Record this repository's URL and the full commit SHA in your
-`DEPENDENCIES.lock`. Check out that commit in your build and include its
-`natmod/natmod.mk`. Keep the kit pin and the MicroPython pin together so both
-the local build and CI use the same inputs.
+Name a kit tag in your module, never a branch, so a local build and CI use the
+same inputs. The [template Makefile](../template/natmod/Makefile) does it:
+
+```make
+NATMOD_KIT_REF ?= v0.1.0
+```
+
+It clones that tag into `.natmod-v0.1.0/` the first time you build. To try a
+kit checkout of your own, pass `NATMOD_DIR=/path/to/micropython-natmod/natmod`.
 
 ## Release evidence
 
 Build a release asset and its `.json` evidence together with:
 
 ```sh
-make -C modules/pngio/natmod MPY_DIR=/path/to/micropython ARCH=x64 \
-  natmod-evidence NATMOD_ASSET=/path/to/dist/pngio-x64.mpy
+make -C examples/hello MPY_DIR=/path/to/micropython ARCH=x64 \
+  natmod-evidence NATMOD_ASSET="$PWD/dist/hello-x64.mpy"
 ```
 
 The target cleans and rebuilds the module, then checks the object representation
 with the binding's compiler flags. It writes the asset's basename, SHA-256 and
-object representation to `pngio-x64.mpy.json`. Set `NATMOD_BINDING_OBJ` to the
+object representation to `hello-x64.mpy.json`. Set `NATMOD_BINDING_OBJ` to the
 binding object; its C source must have the same basename.
