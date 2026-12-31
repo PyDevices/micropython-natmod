@@ -1,0 +1,146 @@
+# Releases a native module from a tag you have already pushed: checks the tag
+# against the reviewed commit and package.json, builds from it, fills a draft
+# release, checks the uploaded checksums, publishes it, then installs the x64
+# file with mip on a fresh stock Unix port. Call it from a job that grants
+# `contents: write`.
+name: natmod release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The exact tag to release, vX.Y.Z
+        type: string
+        required: true
+      expected-sha:
+        description: The full commit SHA you reviewed, which the tag must point at
+        type: string
+        required: true
+      module-dir:
+        type: string
+        default: .
+      makefile-dir:
+        type: string
+        default: natmod
+      kit-ref:
+        type: string
+        default: ''
+      test-script:
+        type: string
+        default: ''
+      pip:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      TAG: ${{ inputs.tag }}
+      EXPECTED: ${{ inputs.expected-sha }}
+    steps:
+      - name: The tag's form
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "tag must be vX.Y.Z, not $TAG" >&2; exit 1; }
+          [[ "$EXPECTED" =~ ^[0-9a-f]{40}$ ]] || { echo "expected-sha must be a full commit SHA" >&2; exit 1; }
+      # Fails here if the tag doesn't exist.
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+      - name: The tag points at the reviewed commit
+        run: |
+          found=$(git rev-parse HEAD)
+          [ "$found" = "$EXPECTED" ] || { echo "$TAG is at $found, not $EXPECTED" >&2; exit 1; }
+
+  # The build also checks the tag against package.json's version.
+  build:
+    needs: check
+    uses: ./.github/workflows/natmod-build.yml
+    with:
+      module-dir: ${{ inputs.module-dir }}
+      makefile-dir: ${{ inputs.makefile-dir }}
+      kit-ref: ${{ inputs.kit-ref }}
+      test-script: ${{ inputs.test-script }}
+      pip: ${{ inputs.pip }}
+      release-tag: ${{ inputs.tag }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      EXPECTED: ${{ inputs.expected-sha }}
+      KIT_REF: ${{ inputs.kit-ref }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.expected-sha }}
+      - name: The kit at its tag
+        if: inputs.kit-ref != ''
+        uses: actions/checkout@v7
+        with:
+          repository: PyDevices/micropython-natmod
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/built
+      - name: Draft the release, check the uploads, publish
+        run: |
+          tools=tools
+          if [ -n "$KIT_REF" ]; then tools=.kit/tools; fi
+          built="$RUNNER_TEMP/built"
+          python3 "$tools/natmod_release.py" verify "$built" "$EXPECTED"
+          # Only a token that can write sees drafts, so this check lives here.
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "A release for $TAG already exists. Delete it to run this again." >&2
+            exit 1
+          fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag --draft --title "$TAG" \
+            --notes "Built from $EXPECTED. Checksums are in release-manifest.json."
+          gh release upload "$TAG" "$built"/* -R "$GITHUB_REPOSITORY"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/uploaded"
+          cmp "$built/release-manifest.json" "$RUNNER_TEMP/uploaded/release-manifest.json"
+          python3 "$tools/natmod_release.py" verify "$RUNNER_TEMP/uploaded" "$EXPECTED"
+          moved=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          [ "$moved" = "$EXPECTED" ] || { echo "$TAG moved to $moved" >&2; exit 1; }
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest
+
+  install:
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TAG: ${{ inputs.tag }}
+      MPY_TAG: ${{ needs.build.outputs.micropython }}
+      MODULE: ${{ needs.build.outputs.module }}
+      ASSET: ${{ needs.build.outputs.asset }}
+    steps:
+      - name: A fresh stock Unix port
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev pkg-config
+          git clone --depth 1 --branch "$MPY_TAG" https://github.com/micropython/micropython.git mpy
+          make -C mpy/mpy-cross -j4
+          make -C mpy/ports/unix submodules
+          make -C mpy/ports/unix -j4
+      - name: Install the x64 file with mip and import it
+        run: |
+          set -o pipefail
+          micropython="$PWD/mpy/ports/unix/build-standard/micropython"
+          asset="${ASSET//\{arch\}/x64}"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$asset"
+          mkdir lib
+          "$micropython" -c "import mip; mip.install('$url', target='lib')"
+          # mip keeps the file's name; the module imports under its own.
+          mv "lib/$asset" "lib/$MODULE"
+          cd lib && "$micropython" -c "import ${MODULE%.mpy} as m; print(m.__file__)" | grep -x "$MODULE"

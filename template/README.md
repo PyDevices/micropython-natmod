@@ -38,5 +38,8 @@ Install a MicroPython v1.29.0 checkout, the compiler for your `ARCH`, and
 make -C natmod MPY_DIR=/path/to/micropython ARCH=x64
 ```
 
+`.github/workflows/build.yml` does this for every `ARCH`. To release, push the
+tag `vX.Y.Z` and run that workflow with the tag and the commit it points at.
+
 The first build fetches the
 [micropython-natmod](https://github.com/PyDevices/micropython-natmod) kit.

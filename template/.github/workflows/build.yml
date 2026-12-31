@@ -1,0 +1,40 @@
+# Builds and tests the module on every push and pull request. To release, push
+# the tag vX.Y.Z (the version in package.json), then run this by hand with the
+# tag and the commit SHA you reviewed. Both kit tags here must match
+# NATMOD_KIT_REF in natmod/Makefile.
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release this tag (vX.Y.Z); empty only builds
+        type: string
+      expected-sha:
+        description: The full commit SHA the tag must point at
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ !inputs.tag }}
+    uses: PyDevices/micropython-natmod/.github/workflows/natmod-build.yml@v0.1.0
+    with:
+      kit-ref: v0.1.0
+      test-script: tests/test_mymodule.py
+
+  release:
+    if: ${{ inputs.tag }}
+    permissions:
+      contents: write
+    uses: PyDevices/micropython-natmod/.github/workflows/natmod-release.yml@v0.1.0
+    with:
+      tag: ${{ inputs.tag }}
+      expected-sha: ${{ inputs.expected-sha }}
+      kit-ref: v0.1.0
+      test-script: tests/test_mymodule.py
