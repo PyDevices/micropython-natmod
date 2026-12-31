@@ -3,7 +3,6 @@
 # SPDX-License-Identifier: MIT
 """Check the binding-table generator against the C preprocessor."""
 
-from pathlib import Path
 import subprocess
 import unittest
 
@@ -74,14 +73,26 @@ static const mp_rom_map_elem_t demo_module_globals_table[] = {
 """, "demo_module_globals_table", "")
         self.assertIn("mp_store_global(MP_QSTR_ping, MP_OBJ_FROM_PTR(&ping_obj));", source)
 
-    def test_pixelops_hardware_branches(self) -> None:
-        root = Path(__file__).resolve().parents[1]
-        binding = (root / "modules/pixelops/src/mod_pixelops.c").read_text()
-        source = generate(binding, "ppa_module_globals_table", "")
+    def test_firmware_only_entries_and_booleans(self) -> None:
+        # A binding can publish a flag that differs by build, and a C API that
+        # only a firmware build has.
+        binding = """
+static const mp_rom_map_elem_t demo_module_globals_table[] = {
+    #if DEMO_HW
+    { MP_ROM_QSTR(MP_QSTR_HARDWARE), MP_ROM_TRUE },
+    #else
+    { MP_ROM_QSTR(MP_QSTR_HARDWARE), MP_ROM_FALSE },
+    #endif
+    #if !MICROPY_ENABLE_DYNRUNTIME
+    { MP_ROM_QSTR(MP_QSTR__api), MP_ROM_PTR(&demo_api_obj) },
+    #endif
+};
+"""
+        source = generate(binding, "demo_module_globals_table", "")
         for hardware, dynamic in ((1, 0), (0, 1)):
             with self.subTest(hardware=hardware, dynamic=dynamic):
                 active = subprocess.run(
-                    ["cc", "-E", "-P", "-x", "c", f"-DPPA_HW={hardware}",
+                    ["cc", "-E", "-P", "-x", "c", f"-DDEMO_HW={hardware}",
                      f"-DMICROPY_ENABLE_DYNRUNTIME={dynamic}", "-"],
                     input=source, capture_output=True, text=True, check=True, timeout=10,
                 ).stdout
@@ -90,14 +101,3 @@ static const mp_rom_map_elem_t demo_module_globals_table[] = {
                 self.assertEqual(active.count("mp_store_global(MP_QSTR_HARDWARE,"), 1)
                 self.assertEqual("mp_store_global(MP_QSTR__api," in active, not dynamic)
 
-    def test_tsmux_c_api_is_firmware_only(self) -> None:
-        root = Path(__file__).resolve().parents[1]
-        binding = (root / "modules/tsmux/src/mod_tsmux.c").read_text()
-        source = generate(binding, "tsmux_module_globals_table", "")
-        for dynamic in (0, 1):
-            with self.subTest(dynamic=dynamic):
-                active = subprocess.run(
-                    ["cc", "-E", "-P", "-x", "c", f"-DMICROPY_ENABLE_DYNRUNTIME={dynamic}", "-"],
-                    input=source, capture_output=True, text=True, check=True, timeout=10,
-                ).stdout
-                self.assertEqual("mp_store_global(MP_QSTR__api," in active, not dynamic)

@@ -1,0 +1,9 @@
+build/
+build-*/
+dist/
+dist-*/
+*.mpy
+*.mpy.json
+.mpy_ld_cache-*/
+.natmod-*/
+__pycache__/
