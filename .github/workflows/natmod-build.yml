@@ -1,0 +1,238 @@
+# Builds a native module for every ARCH in its package.json, tests the x64
+# file on a stock Unix port, and uploads the files with release-manifest.json
+# (commit, version, pins and a sha256 for each). It never tags or releases
+# anything: natmod-release.yml does that.
+name: natmod build
+
+on:
+  workflow_call:
+    inputs:
+      module-dir:
+        description: Folder holding the module's package.json
+        type: string
+        default: .
+      makefile-dir:
+        description: Folder holding the Makefile, from module-dir
+        type: string
+        default: natmod
+      kit-ref:
+        description: The kit tag you pin in `uses:` and in the Makefile
+        type: string
+        default: ''
+      test-script:
+        description: >
+          From module-dir. A .py runs on the stock Unix port beside the x64
+          .mpy. A .sh runs in module-dir with MICROPYTHON and NATMOD_RUN set.
+        type: string
+        default: ''
+      pip:
+        description: Extra Python packages your test needs
+        type: string
+        default: ''
+      release-tag:
+        description: Build this tag, which must be v plus the version. Empty is a dry run.
+        type: string
+        default: ''
+    outputs:
+      artifact:
+        description: The artifact holding every file and the manifest
+        value: ${{ jobs.manifest.outputs.artifact }}
+      module:
+        description: The file name the module imports from
+        value: ${{ jobs.plan.outputs.module }}
+      asset:
+        description: The release file name, with {arch} in it
+        value: ${{ jobs.plan.outputs.asset }}
+      micropython:
+        description: The MicroPython tag the files were built against
+        value: ${{ jobs.plan.outputs.micropython }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      archs: ${{ steps.plan.outputs.archs }}
+      micropython: ${{ steps.plan.outputs.micropython }}
+      module: ${{ steps.plan.outputs.module }}
+      name: ${{ steps.plan.outputs.name }}
+      asset: ${{ steps.plan.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.release-tag != '' && format('refs/tags/{0}', inputs.release-tag) || '' }}
+      - name: The kit at its tag
+        if: inputs.kit-ref != ''
+        uses: actions/checkout@v7
+        with:
+          repository: PyDevices/micropython-natmod
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - id: plan
+        name: Read package.json and check the pins
+        env:
+          MODULE_DIR: ${{ inputs.module-dir }}
+          MAKEFILE_DIR: ${{ inputs.makefile-dir }}
+          KIT_REF: ${{ inputs.kit-ref }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+        run: |
+          set -o pipefail
+          kit=.
+          if [ -n "$KIT_REF" ]; then
+            kit=.kit
+          elif [ "$GITHUB_REPOSITORY" != PyDevices/micropython-natmod ]; then
+            echo "Pass kit-ref: the kit tag you pin in uses: and in your Makefile." >&2
+            exit 1
+          fi
+          python3 "$kit/tools/natmod_release.py" plan . "$MODULE_DIR" "$MAKEFILE_DIR" "$KIT_REF" "$RELEASE_TAG" | tee -a "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(needs.plan.outputs.archs) }}
+    env:
+      XTENSA_GCC: esp-15.2.0_20251204
+      # mpy_ld's output follows Python's set order, so some ARCHs are only
+      # the same from one build to the next with hashing seeded.
+      PYTHONHASHSEED: '0'
+      ARCH: ${{ matrix.arch }}
+      MODULE_DIR: ${{ inputs.module-dir }}
+      MAKEFILE_DIR: ${{ inputs.makefile-dir }}
+      KIT_REF: ${{ inputs.kit-ref }}
+      MPY_TAG: ${{ needs.plan.outputs.micropython }}
+      MODULE: ${{ needs.plan.outputs.module }}
+      NAME: ${{ needs.plan.outputs.name }}
+      ASSET: ${{ needs.plan.outputs.asset }}
+    steps:
+      # The whole history: a Makefile may stamp the module with git describe.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0
+      - name: The kit at its tag
+        if: inputs.kit-ref != ''
+        uses: actions/checkout@v7
+        with:
+          repository: PyDevices/micropython-natmod
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - name: Toolchain, from the pinned kit
+        if: inputs.kit-ref != ''
+        uses: ./.kit/.github/actions/natmod-toolchain
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Toolchain, from this repository
+        if: inputs.kit-ref == ''
+        uses: ./.github/actions/natmod-toolchain
+        with:
+          arch: ${{ matrix.arch }}
+
+      - name: MicroPython and its mpy-cross
+        run: |
+          git clone --depth 1 --branch "$MPY_TAG" https://github.com/micropython/micropython.git "$RUNNER_TEMP/mpy"
+          make -C "$RUNNER_TEMP/mpy/mpy-cross" -j4
+          python3 -m pip install pyelftools ar
+
+      - name: Build the module and its evidence
+        run: |
+          # With kit-ref the Makefile fetches that tag; without, this tree's kit.
+          if [ -n "$KIT_REF" ]; then kit="NATMOD_KIT_REF=$KIT_REF"; else kit="NATMOD_DIR=$PWD/natmod"; fi
+          asset="${ASSET//\{arch\}/$ARCH}"
+          make -C "$MODULE_DIR/$MAKEFILE_DIR" -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH="$ARCH" "$kit" \
+            natmod-evidence NATMOD_ASSET="$PWD/dist/$asset"
+          ls -l dist
+
+      - name: Check the header against package.json
+        run: |
+          tools=tools
+          if [ -n "$KIT_REF" ]; then tools=.kit/tools; fi
+          python3 "$tools/natmod_release.py" header "$MODULE_DIR/$MAKEFILE_DIR/$MODULE" "$ARCH" "$MODULE_DIR/package.json"
+
+      - name: Stock Unix port to load it
+        if: matrix.arch == 'x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev pkg-config
+          make -C "$RUNNER_TEMP/mpy/ports/unix" submodules
+          make -C "$RUNNER_TEMP/mpy/ports/unix" -j4
+
+      - name: Import it, and run the module's test
+        if: matrix.arch == 'x64'
+        env:
+          TEST_SCRIPT: ${{ inputs.test-script }}
+          PIP: ${{ inputs.pip }}
+        run: |
+          set -o pipefail
+          micropython="$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython"
+          run="$RUNNER_TEMP/natrun"
+          mkdir -p "$run"
+          cp "$MODULE_DIR/$MAKEFILE_DIR/$MODULE" "$run/"
+          (cd "$run" && "$micropython" -c "import $NAME; print($NAME.__file__)") | grep -x "$MODULE"
+          if [ -n "$PIP" ]; then
+            read -ra packages <<< "$PIP"
+            python3 -m pip install "${packages[@]}"
+          fi
+          case "$TEST_SCRIPT" in
+            '') echo "no test-script: the import is the only check" ;;
+            *.py)
+              cp "$MODULE_DIR/$TEST_SCRIPT" "$run/"
+              cd "$run" && "$micropython" -X heapsize=32M "$(basename "$TEST_SCRIPT")" ;;
+            *.sh)
+              cd "$MODULE_DIR" && MICROPYTHON="$micropython" NATMOD_RUN="$run" bash "$TEST_SCRIPT" ;;
+            *) echo "test-script must be a .py or a .sh file" >&2; exit 1 ;;
+          esac
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: natmod-${{ needs.plan.outputs.name }}-arch-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
+  manifest:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      artifact: natmod-${{ needs.plan.outputs.name }}-release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: The kit at its tag
+        if: inputs.kit-ref != ''
+        uses: actions/checkout@v7
+        with:
+          repository: PyDevices/micropython-natmod
+          ref: ${{ inputs.kit-ref }}
+          path: .kit
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: natmod-${{ needs.plan.outputs.name }}-arch-*
+          merge-multiple: true
+          path: dist
+      - name: Write release-manifest.json
+        env:
+          MODULE_DIR: ${{ inputs.module-dir }}
+          KIT_REF: ${{ inputs.kit-ref }}
+          RELEASE_TAG: ${{ inputs.release-tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          tools=tools
+          if [ -n "$KIT_REF" ]; then tools=.kit/tools; fi
+          python3 "$tools/natmod_release.py" manifest "$MODULE_DIR/package.json" dist \
+            "$GITHUB_REPOSITORY" "$SHA" "${KIT_REF:-$SHA}" "$RELEASE_TAG"
+          cat dist/release-manifest.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: natmod-${{ needs.plan.outputs.name }}-release
+          path: dist/
+          if-no-files-found: error

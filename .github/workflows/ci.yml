@@ -1,0 +1,49 @@
+# Checks the kit itself: its unit tests, the helper test on a stock Unix port,
+# and the example and the template built for every ARCH through
+# natmod-build.yml.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -p 'test_natmod_*.py'
+      - name: The helper test on a stock Unix port
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev pkg-config
+          git clone --depth 1 --branch v1.29.0 https://github.com/micropython/micropython.git "$RUNNER_TEMP/mpy"
+          make -C "$RUNNER_TEMP/mpy/mpy-cross" -j4
+          make -C "$RUNNER_TEMP/mpy/ports/unix" submodules
+          make -C "$RUNNER_TEMP/mpy/ports/unix" -j4
+          python3 -m pip install pyelftools ar
+          make -C tests/natmod -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
+          cd tests/natmod && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_get_array.py
+
+  example:
+    uses: ./.github/workflows/natmod-build.yml
+    with:
+      module-dir: examples/hello
+      makefile-dir: .
+      test-script: test_hello.py
+
+  template:
+    uses: ./.github/workflows/natmod-build.yml
+    with:
+      module-dir: template
+      test-script: tests/test_mymodule.py

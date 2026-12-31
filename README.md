@@ -60,7 +60,9 @@ this kit and fetches it on the first build:
 NATMOD_KIT_REF ?= v0.1.0
 ```
 
-To move to a newer kit, change that tag. The [build guide](natmod/README.md)
+The [template's workflow](template/.github/workflows/build.yml) builds and tests
+your module for every `ARCH` on each push, and releases a tag you name. To
+move to a newer kit, change the tag in both files. The [build guide](natmod/README.md)
 has the Makefile settings and the traps native modules fall into.
 
 [Build guide](natmod/README.md) · [Examples](examples) · [Roadmap](ROADMAP.md)
