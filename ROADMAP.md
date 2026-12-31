@@ -6,6 +6,8 @@
   changing one tag.
 - Have a native module refuse firmware with a different object representation,
   without writing that check yourself.
+- Have an `armv7emsp` module refuse soft-float firmware without writing that
+  check yourself, and load the file on both float ABIs under QEMU in CI.
 - Use dotted provider names with `module_api.h`, keep exported tables read-only,
   and get clear import errors for missing dependencies or incompatible providers
   even with a locked heap or a shadowed `ImportError`.
