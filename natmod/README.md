@@ -89,6 +89,20 @@ To leave floats off, keep the value a Python float object and let the
 interpreter do the arithmetic through `mp_binary_op`, converting only the
 final result to an integer.
 
+## Tables other modules call
+
+One C module can call another's functions without the linker knowing about
+it: the provider publishes a table of function pointers as its module
+attribute `_api`, and the consumer finds it by import and calls through it.
+[`include/module_api.h`](include/module_api.h) has the lookup and its rules,
+and [`include/module_api_head.h`](include/module_api_head.h) the header every
+table starts with, which says its version and size so a mismatched consumer is
+refused rather than misled. `natmod.mk` puts `include/` on the include path, so
+write `#include "module_api.h"`. A native module fills its table in
+`mpy_init` and stores it with `mp_obj_new_bytearray_by_ref`, and names
+`MP_QSTR__api` and `MP_QSTR_ImportError` in one of its own `.c` files;
+[`tests/module_api`](../tests/module_api) is a small working example.
+
 ## Traps
 
 Native modules fail in ways a firmware build doesn't. These are grouped by
@@ -240,10 +254,10 @@ Name a kit tag in your module, never a branch, so a local build and CI use the
 same inputs. The [template Makefile](../template/natmod/Makefile) does it:
 
 ```make
-NATMOD_KIT_REF ?= v0.1.0
+NATMOD_KIT_REF ?= v0.2.0
 ```
 
-It clones that tag into `.natmod-v0.1.0/` the first time you build. To try a
+It clones that tag into `.natmod-v0.2.0/` the first time you build. To try a
 kit checkout of your own, pass `NATMOD_DIR=/path/to/micropython-natmod/natmod`.
 
 ## Release evidence

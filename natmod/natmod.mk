@@ -13,7 +13,7 @@ vpath natmod_libc.c $(NATMOD_DIR)
 ifneq ($(strip $(NATMOD_CONFIG)),)
 CFLAGS += $(addprefix -include ,$(NATMOD_CONFIG))
 endif
-CFLAGS += -I$(BUILD) -include $(NATMOD_DIR)/natmod_prefix.h
+CFLAGS += -I$(BUILD) -I$(NATMOD_DIR)/include -include $(NATMOD_DIR)/natmod_prefix.h
 CFLAGS += -ffunction-sections -fdata-sections -fno-builtin-memcmp -fno-builtin-strlen
 
 # Cortex-M0 needs compiler helpers for operations such as division.

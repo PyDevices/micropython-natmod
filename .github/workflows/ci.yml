@@ -33,7 +33,9 @@ jobs:
           make -C "$RUNNER_TEMP/mpy/ports/unix" -j4
           python3 -m pip install pyelftools ar
           make -C tests/natmod -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
-          cd tests/natmod && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_get_array.py
+          (cd tests/natmod && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_get_array.py)
+          make -C tests/module_api -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
+          cd tests/module_api && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_module_api.py
 
   example:
     uses: ./.github/workflows/natmod-build.yml
