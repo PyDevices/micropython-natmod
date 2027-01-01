@@ -177,6 +177,14 @@ Vision, Opta, OpenMV N6 and AE3 also use C. If you write your own `mpy_init`,
 include the check there. The `.mpy` header has no representation field.
 The release evidence records the build's representation in its `.json`.
 
+**Check an additional requirement before publishing your bindings.** Define
+`NATMOD_IMPORT_CHECK` as the name of a `const char *` function that takes no
+arguments, before you include `natmod_init.c`. Your function runs after the
+object representation check and before the generated code sets up tables,
+types or exports. Return `NULL` to continue the import, or a string literal
+to raise `ImportError` with that message. Keep the check small so it can run
+when the heap is tight.
+
 **`ARCH` isn't the whole answer.** Check the chip, the firmware's float ABI
 and the object representation:
 

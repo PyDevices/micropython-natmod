@@ -114,6 +114,14 @@ def generate(text: str, globals_table: str, type_prefix: str) -> str:
         '        mp_raise_msg(error, NATMOD_MODULE_FILE " needs object representation " NATMOD_OBJECT_REPR_NAME);',
         "    }",
         "",
+        "    #ifdef NATMOD_IMPORT_CHECK",
+        "    const char *message = NATMOD_IMPORT_CHECK();",
+        "    if (message != NULL) {",
+        "        const mp_obj_type_t *error = MP_OBJ_TO_PTR(mp_load_global(MP_QSTR_ImportError));",
+        "        mp_raise_msg(error, message);",
+        "    }",
+        "    #endif",
+        "",
     ])
     for obj, fun in staticmethods:
         output.append(f"    {obj}.base.type = &mp_type_staticmethod;")
