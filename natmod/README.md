@@ -31,8 +31,9 @@ $(CONFIG_H): ../src/mymodule_enc.c
 
 A module built this way has a small wrapper in `natmod/` that includes the
 firmware binding and the generated `natmod_init.c`, and is named in
-`NATMOD_BINDING_OBJ`. For a module that only ever builds as a native `.mpy`,
-write `mpy_init` yourself, as [examples/hello](../examples/hello/hello.c) does.
+`NATMOD_BINDING_OBJ`. See [hello](../examples/hello/hello.c) for the generated
+form and the [template](../template/src/mod_mymodule.c) for a hand-written
+`mpy_init`.
 
 ```sh
 make -C examples/hello MPY_DIR=/path/to/micropython ARCH=x64
@@ -167,23 +168,23 @@ mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *a
 
 ### At load time
 
-**Nothing checks the object representation.** The `.mpy` header doesn't
-record it, and every file the kit builds is for representation A. Firmware
-built for another one has no way to refuse the file, and it can load it and
-misread objects. The Arduino Giga, Portenta H7, Nicla Vision and Opta, the
-OpenMV N6 and AE3, and the Unix `longlong` variant all use C. The release
-evidence writes the representation a file was built for into its `.json`, but
-the loader never looks at it. Have `mpy_init` check the representation and
-raise `ImportError`.
+**Generated import code checks the object representation.** A module that
+includes `natmod_init.c` raises `ImportError` before setting up its bindings
+if the firmware uses a different representation. For example, the kit's
+standard A build raises `hello.mpy needs object representation A` on the
+Unix `longlong` variant, which uses C. The Arduino Giga, Portenta H7, Nicla
+Vision, Opta, OpenMV N6 and AE3 also use C. If you write your own `mpy_init`,
+include the check there. The `.mpy` header has no representation field.
+The release evidence records the build's representation in its `.json`.
 
 **`ARCH` isn't the whole answer.** Check the chip, the firmware's float ABI
 and the object representation:
 
 | `ARCH` | Loads on | Doesn't |
 |---|---|---|
-| `x64` | Unix port on x86-64 | the `longlong` build (representation C) |
+| `x64` | Representation-A Unix port on x86-64 | Firmware with a different representation |
 | `armv6m` | Cortex-M0 boards such as RP2040 | |
-| `armv7emsp` | Arm firmware built `-mfloat-abi=hard`: STM32 boards with an FPU, and RP2350 firmware that has MicroPython commit `7dea2c1e` | RP2350 firmware before it, v1.29.0 included |
+| `armv7emsp` | Representation-A Arm firmware built `-mfloat-abi=hard`, including RP2350 firmware that has MicroPython commit `7dea2c1e` | Representation-C STM32 firmware and RP2350 firmware before that commit, v1.29.0 included |
 | `xtensawin` | ESP32, ESP32-S3 | ESP32-S2, if the file has float code |
 | `rv32imc` | ESP32-C3, ESP32-C6, ESP32-P4 | |
 

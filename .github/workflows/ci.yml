@@ -36,6 +36,12 @@ jobs:
           (cd tests/natmod && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_get_array.py)
           make -C tests/module_api -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
           cd tests/module_api && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_module_api.py
+      - name: Refuse an A module on the Unix longlong variant
+        run: |
+          sudo apt-get install -y gcc-i686-linux-gnu libc6-dev-i386-cross libc6-i386
+          make -C "$RUNNER_TEMP/mpy/ports/unix" -j4 VARIANT=longlong CROSS_COMPILE=i686-linux-gnu- MICROPY_USE_READLINE=0
+          make -C examples/hello -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x86
+          cd examples/hello && "$RUNNER_TEMP/mpy/ports/unix/build-longlong/micropython" test_hello.py --reject-repr
 
   example:
     uses: ./.github/workflows/natmod-build.yml

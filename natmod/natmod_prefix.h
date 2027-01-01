@@ -32,6 +32,8 @@ extern const void *natmod_objs[];
 #include "py/objtuple.h"
 #include "py/stream.h"
 
+#include "object_repr.h"
+
 #undef errno
 extern int natmod_errno;
 #define errno natmod_errno

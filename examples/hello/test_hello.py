@@ -13,20 +13,35 @@ Run it:
 
     micropython test_hello.py
 
-Tested on: the stock MicroPython v1.29.0 Unix port on x86-64.
+Pass `--reject-repr` on the 32-bit Unix `longlong` variant with an x86
+`hello.mpy` to check that the import raises `ImportError`.
+
+Tested on: MicroPython v1.29.0 Unix x86-64 standard and x86 longlong.
 """
 
-import hello
+import sys
 
-# The module that loaded should be the native file.
-assert hello.__file__.endswith(".mpy")
+if sys.argv[1:] == ["--reject-repr"]:
+    try:
+        import hello
+    except ImportError as error:
+        assert str(error) == "hello.mpy needs object representation A", error
+        assert "hello" not in sys.modules
+        print("ImportError: %s" % error)
+    else:
+        raise AssertionError("hello.mpy imported on representation C")
+else:
+    import hello
 
-# Call the function.
-assert hello.add(2, 3) == 5
+    # The module that loaded should be the native file.
+    assert hello.__file__.endswith(".mpy")
 
-# Make a Counter and step it twice.
-counter = hello.Counter(40)
-counter.step()
-assert counter.step() == 42
+    # Call the function.
+    assert hello.add(2, 3) == 5
 
-print("hello: all checks passed")
+    # Make a Counter and step it twice.
+    counter = hello.Counter(40)
+    counter.step()
+    assert counter.step() == 42
+
+    print("hello: all checks passed")
