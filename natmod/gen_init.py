@@ -106,6 +106,13 @@ def generate(text: str, globals_table: str, type_prefix: str) -> str:
         "",
         "mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *args) {",
         "    MP_DYNRUNTIME_INIT_ENTRY",
+        "    // Ask the runtime to encode the probes, then check them with this build's tags.",
+        "    mp_obj_t name = mp_fun_table.native_to_obj(MP_QSTR___name__, MP_NATIVE_TYPE_QSTR);",
+        "    if (!mp_obj_is_qstr(name) || mp_obj_new_int(1) != MP_OBJ_NEW_SMALL_INT(1)) {",
+        "        // The entry macro selects the new module's globals for the lookup.",
+        "        const mp_obj_type_t *error = MP_OBJ_TO_PTR(mp_load_global(MP_QSTR_ImportError));",
+        '        mp_raise_msg(error, NATMOD_MODULE_FILE " needs object representation " NATMOD_OBJECT_REPR_NAME);',
+        "    }",
         "",
     ])
     for obj, fun in staticmethods:

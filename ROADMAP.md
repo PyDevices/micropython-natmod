@@ -4,8 +4,8 @@
 
 - Build for a newer MicroPython release, so your module can move to it by
   changing one tag.
-- Have a native module refuse firmware with a different object representation,
-  without writing that check yourself.
+- Build native modules for representation-C firmware. Generated import code
+  already refuses firmware with a different object representation.
 - Have an `armv7emsp` module refuse soft-float firmware without writing that
   check yourself, and load the file on both float ABIs under QEMU in CI.
 - Use dotted provider names with `module_api.h`, keep exported tables read-only,

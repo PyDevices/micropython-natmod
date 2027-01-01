@@ -28,6 +28,7 @@ include $(MPY_DIR)/py/dynruntime.mk
 MPY_LD = $(PYTHON) $(NATMOD_DIR)/merge_link.py $(CROSS)ld $(CROSS)strip $(MPY_DIR)/tools/mpy_ld.py $(NATMOD_LINK_LIBRARIES)
 
 ifneq ($(strip $(NATMOD_BINDINGS)),)
+CFLAGS += -DNATMOD_MODULE_FILE='"$(MOD).mpy"'
 $(BUILD)/$(NATMOD_BINDING_OBJ): $(BUILD)/natmod_init.c
 $(BUILD)/natmod_init.c: $(NATMOD_DIR)/gen_init.py $(NATMOD_BINDINGS) $(NATMOD_MK) Makefile | $(BUILD)/
 	$(Q)$(PYTHON) $< --table $(NATMOD_GLOBALS) $(NATMOD_INIT_FLAGS) -o $@ $(NATMOD_BINDINGS)
@@ -38,6 +39,7 @@ endif
 # mpy_ld scans raw source for qstrs. The common headers and included bindings
 # have qstrs of their own and must also be passed to the scan.
 $(CONFIG_H): $(NATMOD_DIR)/natmod_prefix.h $(NATMOD_DIR)/natmod_shims.h $(NATMOD_CONFIG) $(NATMOD_MK)
+$(CONFIG_H): $(NATMOD_DIR)/object_repr.h
 $(CONFIG_H): $(NATMOD_DIR)/merge_link.py $(NATMOD_DIR)/merge.ld
 
 ifeq ($(NATMOD_LIBM),1)

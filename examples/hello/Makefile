@@ -7,7 +7,7 @@ MPY_DIR ?= ../../micropython
 ARCH ?= x64
 MOD = hello
 SRC = hello.c
-# The source the release evidence is checked against.
+NATMOD_BINDINGS = hello.c
 NATMOD_BINDING_OBJ = hello.o
 
 # This example lives beside the kit. In your own module, copy ../../template
