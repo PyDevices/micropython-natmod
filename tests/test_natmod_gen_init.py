@@ -101,3 +101,22 @@ static const mp_rom_map_elem_t demo_module_globals_table[] = {
                 self.assertEqual(active.count("mp_store_global(MP_QSTR_HARDWARE,"), 1)
                 self.assertEqual("mp_store_global(MP_QSTR__api," in active, not dynamic)
 
+
+    def test_import_check_names_nothing_a_module_uses(self) -> None:
+        # A module may call its hook, or anything in its tables, `message` or
+        # `name`; the generated checks must not hide those file-scope names.
+        source = generate("""
+static const mp_rom_map_elem_t demo_module_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_message), MP_ROM_PTR(&message) },
+    { MP_ROM_QSTR(MP_QSTR_name), MP_ROM_PTR(&name) },
+};
+""", "demo_module_globals_table", "")
+        for flags in ([], ["-DNATMOD_IMPORT_CHECK=message"]):
+            with self.subTest(flags=flags):
+                active = subprocess.run(
+                    ["cc", "-E", "-P", "-x", "c", *flags, "-"],
+                    input=source, capture_output=True, text=True, check=True, timeout=10,
+                ).stdout
+                body = active.split("mpy_init(", 1)[1]
+                self.assertNotRegex(body, r"\b(message|name)\s*=")
+                self.assertEqual("natmod_import_message = message();" in body, bool(flags))

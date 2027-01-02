@@ -1,4 +1,4 @@
-# Checks the kit itself: its unit tests, the helper test on a stock Unix port,
+# Checks the kit itself: its unit tests, native imports on a stock Unix port,
 # and the example and the template built for every ARCH through
 # natmod-build.yml.
 name: ci
@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Unit tests
         run: python3 -m unittest discover -s tests -p 'test_natmod_*.py'
-      - name: The helper test on a stock Unix port
+      - name: Native imports on a stock Unix port
         run: |
           sudo apt-get update
           sudo apt-get install -y libffi-dev pkg-config
@@ -34,6 +34,8 @@ jobs:
           python3 -m pip install pyelftools ar
           make -C tests/natmod -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
           (cd tests/natmod && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_get_array.py)
+          make -C tests/import_check -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
+          (cd tests/import_check && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_import.py)
           make -C tests/module_api -j4 MPY_DIR="$RUNNER_TEMP/mpy" ARCH=x64
           cd tests/module_api && "$RUNNER_TEMP/mpy/ports/unix/build-standard/micropython" check_module_api.py
       - name: Refuse an A module on the Unix longlong variant
