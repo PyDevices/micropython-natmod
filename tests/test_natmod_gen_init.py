@@ -120,3 +120,20 @@ static const mp_rom_map_elem_t demo_module_globals_table[] = {
                 body = active.split("mpy_init(", 1)[1]
                 self.assertNotRegex(body, r"\b(message|name)\s*=")
                 self.assertEqual("natmod_import_message = message();" in body, bool(flags))
+
+    def test_import_check_raises_the_builtin_import_error(self) -> None:
+        # The module's globals may already hold an ImportError of its own, so
+        # the hook's refusal takes the type from builtins, through the shims.
+        source = generate("""
+static const mp_rom_map_elem_t demo_module_globals_table[] = {
+    { MP_ROM_QSTR(MP_QSTR_message), MP_ROM_PTR(&message) },
+};
+""", "demo_module_globals_table", "")
+        active = subprocess.run(
+            ["cc", "-E", "-P", "-x", "c", "-DNATMOD_IMPORT_CHECK=message", "-"],
+            input=source, capture_output=True, text=True, check=True, timeout=10,
+        ).stdout
+        hook = active.split("natmod_import_message = message();", 1)[1].split("}", 2)
+        block = "}".join(hook[:2])
+        self.assertIn("mp_raise_msg(&mp_type_ImportError, natmod_import_message);", block)
+        self.assertNotIn("mp_load_global", block)
