@@ -13,7 +13,7 @@ CFLAGS += -I../src
 
 # The build kit, pinned to a tag and fetched on the first build. The workflow
 # in .github/workflows/build.yml must name the same tag.
-NATMOD_KIT_REF ?= v0.2.1
+NATMOD_KIT_REF ?= v0.2.2
 NATMOD_KIT_URL ?= https://github.com/PyDevices/micropython-natmod
 NATMOD_DIR ?= $(CURDIR)/.natmod-$(NATMOD_KIT_REF)/natmod
 

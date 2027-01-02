@@ -57,7 +57,7 @@ Copy [template](template) into a new repository. Its Makefile names a tag of
 this kit and fetches it on the first build:
 
 ```make
-NATMOD_KIT_REF ?= v0.2.1
+NATMOD_KIT_REF ?= v0.2.2
 ```
 
 The [template's workflow](template/.github/workflows/build.yml) builds and tests
