@@ -263,10 +263,10 @@ Name a kit tag in your module, never a branch, so a local build and CI use the
 same inputs. The [template Makefile](../template/natmod/Makefile) does it:
 
 ```make
-NATMOD_KIT_REF ?= v0.2.1
+NATMOD_KIT_REF ?= v0.2.2
 ```
 
-It clones that tag into `.natmod-v0.2.1/` the first time you build. To try a
+It clones that tag into `.natmod-v0.2.2/` the first time you build. To try a
 kit checkout of your own, pass `NATMOD_DIR=/path/to/micropython-natmod/natmod`.
 
 ## Release evidence
