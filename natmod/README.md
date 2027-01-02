@@ -185,6 +185,12 @@ types or exports. Return `NULL` to continue the import, or a string literal
 to raise `ImportError` with that message. Keep the check small so it can run
 when the heap is tight.
 
+A refused import doesn't give back the memory MicroPython's loader took for
+the file, about the size of the `.mpy`, until the next soft reset: the loader
+keeps a reference to the code before any of the module runs. On an RP2350
+with 440 KB free, a 16.6 KB module refused 25 times ran the heap out. Import
+a module once, and if it's refused, don't retry it in a loop.
+
 **`ARCH` isn't the whole answer.** Check the chip, the firmware's float ABI
 and the object representation:
 
@@ -219,6 +225,10 @@ mp_obj_t mpy_init(mp_obj_fun_bc_t *self, size_t n_args, size_t n_kw, mp_obj_t *a
     // ...
 }
 ```
+
+With the generated `mpy_init`, set the pointer in your `NATMOD_IMPORT_CHECK`
+function just before it returns `NULL`. That function runs once, before the
+bindings are set up, so define it even if it has nothing else to check.
 
 ### At run time
 
